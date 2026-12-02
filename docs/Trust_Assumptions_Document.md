@@ -1,8 +1,8 @@
 # The Gavel Protocol
 # Trust Assumptions & Security Model
 
-**Version:** 2.2
-**Date:** November 2026
+**Version:** 2.3
+**Date:** December 2026
 **Purpose:** Security reference for auditors, integrators, and protocol users
 **Status:** Audited (Sherlock collaborative audit, April 2026) — deployed on Arbitrum One
 
@@ -212,11 +212,14 @@ function protocolTransfer(...) external onlyLoanProtocol { ... }
 | Assumption | Status | Impact if Violated |
 |------------|--------|-------------------|
 | NFT implements standard ERC-721 | ✅ Required | `safeTransferFrom` will fail |
+| Borrower and position holders can receive ERC-721 | ⚠️ DOCUMENTED | `NFTLoanProtocol` returns collateral with `safeTransferFrom`: a borrower contract that cannot receive ERC-721 can never recover its collateral, and a position holder that cannot receive it cannot repay or claim until it moves the position — see [KI-6](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721) |
 | NFT `onERC721Received` callback is safe | ⚠️ PARTIAL | Reentrancy guard protects |
 | NFT is not pausable/frozen | ⚠️ EXTERNAL | Collateral cannot be released |
 | NFT ownership cannot be manipulated | ⚠️ EXTERNAL | Loan collateral at risk |
 
 **Trust Assumption:** Whitelisted NFT collections are legitimate and non-malicious. As with ERC-20s, direct callers select collections at their own risk. `NFTLoanProtocol` accepts any ERC-721 as collateral, including the protocol's own position NFTs: a position pledged there is burned when its own loan settles, and the loan it secures can then never settle — see [KI-4](known-issues.md#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles).
+
+On both stacks, `finalizeAuction` mints the position NFTs with `_safeMint`, which calls the recipient's `onERC721Received`: while the winning bidder or the borrower is a contract that cannot receive ERC-721, every call to `finalizeAuction` reverts, whoever makes it: during the finalisation window at the mint, and after the window with `FinalizationWindowExpired`, when the escrowed funds are reclaimed with `claimExpiredAuction` instead — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
 
 ### 3.3 Arbitrum L2 Assumptions
 
@@ -240,7 +243,7 @@ function protocolTransfer(...) external onlyLoanProtocol { ... }
 | Lenders bid rationally to maximize returns | Economic incentive |
 | Escrow prevents griefing bids | Funds locked on bid |
 | Self-bidding is prevented | `msg.sender != auction.borrower` check |
-| Auction duration is sufficient for price discovery | Configurable 1-72 hours |
+| Auction duration is sufficient for price discovery | Configurable 1–7 days (`MIN_AUCTION_DURATION`, `MAX_AUCTION_DURATION`); see [DC-1](known-issues.md#documentation-corrections) |
 
 **Known Limitations:**
 - **Front-running:** Lenders can observe pending bids and front-run. This is inherent to public blockchain auctions and not mitigated.
@@ -352,6 +355,8 @@ Because the contracts are immutable, the only centralisation vector is the emerg
 | Token blocklist (USDC) | Medium | External dependency; cannot prevent. Consequence for USDC borrowers when the lender-position holder is blocked: [KI-3](known-issues.md#ki-3--repayment-reverts-if-the-loan-token-refuses-transfers-to-the-lender-position-holder) |
 | Owner can pause | Medium | Necessary for emergency response; multi-sig mitigates; renunciation planned |
 | No liquidation mechanism | Low | By design; fixed-term loans |
+| Finalisation blocked by a party that cannot receive ERC-721 | Low | Immutable contracts; origination is delayed until the finalisation window ends, and the escrowed funds are then reclaimable: [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721) |
+| NFT collateral returned only to addresses that can receive ERC-721 (`NFTLoanProtocol`) | Low | Immutable contracts; a borrower contract that cannot receive ERC-721 cannot recover its collateral: [KI-6](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721) |
 
 ### 7.2 Explicitly Unsupported
 
@@ -375,7 +380,7 @@ The following must be communicated to users:
 
 4. **Fixed-Term Loans:** Loans have fixed terms. There is no liquidation mechanism if collateral value drops.
 
-5. **Direct Access:** Interacting with the core contracts directly bypasses the Curation Layer's whitelist and safety checks. Direct users are responsible for the tokens and parameters they choose. On `NFTLoanProtocol`, the collateral accepted includes the protocol's own position NFTs — see [KI-4](known-issues.md#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles).
+5. **Direct Access:** Interacting with the core contracts directly bypasses the Curation Layer's whitelist and safety checks. Direct users are responsible for the tokens and parameters they choose. On `NFTLoanProtocol`, the collateral accepted includes the protocol's own position NFTs — see [KI-4](known-issues.md#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles). A contract used as bidder, borrower or position holder receives position and collateral NFTs through `_safeMint` and `safeTransferFrom` — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721) and [KI-6](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721).
 
 ---
 
@@ -425,6 +430,7 @@ The following must be communicated to users:
 | 2.0 | Jun 2026 | Updated to deployed reality: contracts confirmed **non-upgradeable** (ERC1967 + non-UUPS, no upgrade path); owner is the 2-of-3 Gnosis Safe with the deployer renounced; removed the upgrade capability and the incorrect owner-settable grace-period row; added the "owner cannot upgrade" assurance; populated mainnet addresses; added direct-access risk note. |
 | 2.1 | Oct 2026 | §3.1, §6.2 and §7.1: pointers to known issue KI-3 (repayment of a USDC loan reverts when USDC blocks the lender-position holder, or when USDC is paused). |
 | 2.2 | Nov 2026 | §3.2 and §7.3: pointers to known issue KI-4 (a position NFT used as collateral in `NFTLoanProtocol` is burned when its own loan settles, and the loan it secures can then never settle). |
+| 2.3 | Dec 2026 | §4.1: auction duration corrected to 1–7 days (it read 1–72 hours; Documentation correction DC-1). §3.2, §7.1 and §7.3: pointers to known issues KI-5 (finalisation can be blocked by a winning bidder or borrower that cannot receive ERC-721) and KI-6 (`NFTLoanProtocol` returns collateral only to addresses that can receive ERC-721). |
 
 ---
 

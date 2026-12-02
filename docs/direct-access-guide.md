@@ -35,7 +35,7 @@ The Gavel auction is a competitive auction for a loan. A borrower opens an aucti
    - `bidStep` is the minimum bid improvement; pass `0` to use the protocol default.
 4. **Wait for the auction to run.** Read live state with `getAuction`, `getCurrentBid`, `getBidCount`, `canFinalize`, `getAuctionTimeRemaining`.
 5. **Finalise** once the auction has ended:
-   `finalizeAuction(uint256 auctionId)` — creates the loan with the winning bid and releases the loan tokens to you.
+   `finalizeAuction(uint256 auctionId)` — creates the loan with the winning bid and releases the loan tokens to you. Both position NFTs are minted with `_safeMint`: if the winning bidder or your borrowing address is a contract that cannot receive ERC-721, every call reverts, whoever makes it: during the finalisation window (3 days after the auction ends, extended by any pause) at the mint, and after the window with `FinalizationWindowExpired`; after the window, `claimExpiredAuction(uint256 auctionId)` returns your collateral to your collateral balance — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
 6. **Repay** before the loan matures:
    - `approve` the loan token to `LoanProtocol` for the repayment amount, then
    - `repayLoan(uint256 loanId)` — repays and returns your collateral. The repayment goes straight to the current holder of the lender position, so on a USDC loan it reverts if USDC refuses to pay that holder or USDC is paused — see [KI-3](known-issues.md#ki-3--repayment-reverts-if-the-loan-token-refuses-transfers-to-the-lender-position-holder).
@@ -50,7 +50,7 @@ If no acceptable bid arrives, you can `cancelAuction(uint256 auctionId)` before 
 2. **Bid** on an open auction:
    `placeBid(uint256 auctionId, uint256 repaymentAmount)` — `repaymentAmount` is the total you require to be repaid. Lower is more competitive. Use `getMinimumBid`, `getMaximumBid`, and `getAuctionBidStep` to see the valid range right now.
 3. **If you are outbid,** reclaim your funds with `claimRefund(address token)`.
-4. **If you win,** finalisation creates the loan and you hold the **lender position** (an NFT). At maturity you receive the repayment.
+4. **If you win,** finalisation creates the loan and you hold the **lender position** (an NFT). At maturity you receive the repayment. If you bid from a contract, finalisation succeeds only when that contract accepts the position NFT (`onERC721Received`); otherwise it reverts for every caller, and after the finalisation window `claimExpiredAuction` returns your bid — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
 5. **On borrower default,** after the grace period:
    - `markDefault(uint256 loanId)` (if not already marked), then
    - `claimCollateral(uint256 loanId)` to take the collateral. Check eligibility first with `isInGracePeriod` and `canClaimCollateral`.
@@ -99,7 +99,7 @@ All of these are free `view` calls — no transaction, no gas:
 | Current best bid | `getCurrentBid(auctionId)` |
 | Number of bids | `getBidCount(auctionId)` |
 | Valid bid range now | `getMinimumBid`, `getMaximumBid`, `getAuctionBidStep` |
-| Can it be finalised? | `canFinalize(auctionId)` |
+| Can it be finalised? | `canFinalize(auctionId)` (timing only: it returns `true` for an auction whose finalisation reverts under [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721); a simulation of `finalizeAuction` shows the revert) |
 | Time left (auction / loan) | `getAuctionTimeRemaining`, `getLoanTimeRemaining` |
 | Default status | `isInGracePeriod(loanId)`, `canClaimCollateral(loanId)` |
 | Who owns a position | `getBorrowerPositionOwner(loanId)`, `getLenderPositionOwner(loanId)` |
@@ -116,7 +116,7 @@ All of these are free `view` calls — no transaction, no gas:
 | `withdrawCollateral(address token, uint256 amount)` | Borrower: retrieve unlocked collateral |
 | `createAuction(collateralToken, collateralAmount, loanToken, loanAmount, maxRepayment, loanDuration, auctionDuration, bidStep)` | Borrower: open an auction |
 | `cancelAuction(uint256 auctionId)` | Borrower: cancel before finalisation |
-| `finalizeAuction(uint256 auctionId)` | Anyone: finalise an ended auction, create the loan |
+| `finalizeAuction(uint256 auctionId)` | Anyone: finalise an ended auction, create the loan (when it reverts for every caller: [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721)) |
 | `repayLoan(uint256 loanId)` | Borrower: repay and reclaim collateral (when it can revert: [KI-3](known-issues.md#ki-3--repayment-reverts-if-the-loan-token-refuses-transfers-to-the-lender-position-holder)) |
 | `placeBid(uint256 auctionId, uint256 repaymentAmount)` | Lender: bid the repayment you require |
 | `claimRefund(address token)` | Lender: reclaim outbid funds |

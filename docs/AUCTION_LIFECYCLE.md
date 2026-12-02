@@ -103,6 +103,8 @@ Auction ends → Carol wins at 4.9% APR
 
 After the auction duration expires, anyone can call `finalizeAuction()`. This is permissionless — the borrower, lender, or any third party can trigger it.
 
+**Known issue (KI-5).** Finalisation mints both position NFTs with `_safeMint`. If the winning bidder or the borrower is a contract that cannot receive ERC-721, every call to `finalizeAuction()` reverts, whoever makes it, and no loan is created; after the finalisation window, `claimExpiredAuction()` returns the winning bid and the collateral. See [Known Issues](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
+
 ### If Bids Exist
 
 1. Auction status set to `FINALIZED`
@@ -121,7 +123,7 @@ After the auction duration expires, anyone can call `finalizeAuction()`. This is
 
 ### Finalization Window
 
-There is a 7-day window after the auction ends to finalize. If nobody finalizes within this window, participants can call `claimExpiredAuction()` to recover their assets.
+There is a 3-day window after the auction ends to finalize (`FINALIZATION_WINDOW`), extended by the length of any pause of the protocol since the auction was created. If nobody finalizes within this window, participants can call `claimExpiredAuction()` to recover their assets. Earlier versions of this page gave 7 days; see [Documentation corrections](known-issues.md#documentation-corrections) (DC-1).
 
 ---
 
@@ -162,6 +164,8 @@ Every loan mints two ERC-721 tokens via the `PositionNFT` contract:
 ### Position NFT Transfer
 
 Position NFTs are standard ERC-721 tokens. They can be transferred freely using `transferFrom` or `safeTransferFrom`. However, the integrated marketplace provides a structured way to trade them.
+
+**Known issue (KI-6).** `NFTLoanProtocol` returns the collateral NFT with `safeTransferFrom`. A position holder that cannot receive ERC-721 cannot repay (borrower position) or claim the collateral (lender position) while it holds the position; a standard transfer moves the position at any loan status, and the new holder can then act. A borrower contract that cannot receive ERC-721 can never recover its collateral. See [Known Issues](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721).
 
 **Known issue (KI-4).** A position NFT can also be pledged as collateral in `NFTLoanProtocol`, which accepts any ERC-721. A position pledged there is burned when its own loan settles, and the loan it secures can then never settle. See [Known Issues](known-issues.md#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles).
 
