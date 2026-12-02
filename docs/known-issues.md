@@ -2,15 +2,16 @@
 
 This page lists known issues in the deployed v1 contracts. **The v1 contracts are immutable**: they have no upgrade path, so none of the issues below can be, or will be, changed in the deployed code. Each entry states what is affected, what is not, and how to work with the contracts as they are.
 
-Every claim on this page is reproduced by our own tests, which run against both `LoanProtocol` and `NFTLoanProtocol`: [`test/security/SR1_Marketplace.t.sol`](../test/security/SR1_Marketplace.t.sol) (KI-1, KI-2), [`test/security/SR2_RepaymentBlocklist.t.sol`](../test/security/SR2_RepaymentBlocklist.t.sol) (KI-3) and [`test/security/SR3_PositionAsCollateral.t.sol`](../test/security/SR3_PositionAsCollateral.t.sol) (KI-4):
+Every claim on this page is reproduced by our own tests, which run against both `LoanProtocol` and `NFTLoanProtocol`: [`test/security/SR1_Marketplace.t.sol`](../test/security/SR1_Marketplace.t.sol) (KI-1, KI-2), [`test/security/SR2_RepaymentBlocklist.t.sol`](../test/security/SR2_RepaymentBlocklist.t.sol) (KI-3), [`test/security/SR3_PositionAsCollateral.t.sol`](../test/security/SR3_PositionAsCollateral.t.sol) (KI-4) and [`test/security/SR4_ReceiverHooks.t.sol`](../test/security/SR4_ReceiverHooks.t.sol) (KI-5, KI-6, and the DC-1 figures under Documentation corrections):
 
 ```bash
 forge test --match-path test/security/SR1_Marketplace.t.sol -vv
 forge test --match-path test/security/SR2_RepaymentBlocklist.t.sol -vv
 forge test --match-path test/security/SR3_PositionAsCollateral.t.sol -vv
+forge test --match-path test/security/SR4_ReceiverHooks.t.sol -vv
 ```
 
-The KI-3 and KI-4 tests also run against the live contracts and tokens on an Arbitrum One fork when `ARB_RPC_URL` is set (an archive endpoint; see each file's header).
+The KI-3, KI-4 and KI-5 tests also run against the live contracts and tokens on an Arbitrum One fork when `ARB_RPC_URL` is set (an archive endpoint; see each file's header).
 
 The deployed implementations were compiled with solc 0.8.24 (see [Testing](TESTING.md#toolchain)); the gas figures below are from that compiler. The per-transaction gas limit (32,000,000) and minimum gas price (0.02 gwei) were read from Arbitrum One's `ArbGasInfo` precompile on 25 September 2026.
 
@@ -20,6 +21,8 @@ The deployed implementations were compiled with solc 0.8.24 (see [Testing](TESTI
 | [KI-2](#ki-2--listings-on-repaid-or-claimed-loans-cannot-be-closed) | Listings on repaid or claimed loans cannot be closed | Informational | None |
 | [KI-3](#ki-3--repayment-reverts-if-the-loan-token-refuses-transfers-to-the-lender-position-holder) | Repayment reverts if the loan token refuses transfers to the lender-position holder (USDC loans) | Medium | Borrower collateral |
 | [KI-4](#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles) | A position NFT used as collateral in NFTLoanProtocol is burned when its own loan settles | Low | Principal of a lender who accepts a Gavel position as collateral; the repayment of a pledged lender position's loan |
+| [KI-5](#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721) | Finalisation can be blocked for the finalisation window by a winning bidder or borrower that cannot receive ERC-721 | Low | None (origination delayed; funds returned after the window) |
+| [KI-6](#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721) | NFTLoanProtocol returns collateral only to addresses that can receive ERC-721 | Low | The collateral of a borrower contract that cannot receive ERC-721 |
 
 ---
 
@@ -187,6 +190,68 @@ The owner can pause the protocol; a pause does not change the outcome.
 **v2.** v2 is not affected by design: repayments are credited to the claim and collected by its holder rather than pushed; claims and positions cannot be deposited in the vault that secures a loan; and the contract that holds positions during a sale handles a loan that settles mid-sale. The v1 contracts are immutable and will not change.
 
 **Credits.** ForkProof (https://forkproof.com/), who reported this in November 2026.
+
+---
+
+## KI-5 — Finalisation can be blocked by a party that cannot receive ERC-721
+
+**Affected:** `LoanProtocol` and `NFTLoanProtocol`: `finalizeAuction`, through `PositionNFT` / `NFTPositionNFT` `mintBorrowerPosition` and `mintLenderPosition`.
+
+**Cause.** `finalizeAuction` mints both position NFTs with OpenZeppelin `_safeMint`. When the recipient is a contract, `_safeMint` calls its `onERC721Received` and reverts the whole transaction if the call reverts or the contract has no such function. If the winning bidder, or the borrower, is such a contract, every call to `finalizeAuction` reverts, whoever makes it.
+
+**Conditions.** Any account can bid from a contract that rejects ERC-721. A bid equal to the loan amount (the floor) ends the auction in the same transaction (the early end added in response to Sherlock L-3), so no later bid can displace it, and the borrower cannot cancel an auction with bids. Without a floor bid, such a contract blocks finalisation only if it is still the best bid when the auction ends; until then, other bidders can outbid it as usual.
+
+**Impact.**
+
+- The loan is not created. The borrower's collateral and the winning bid stay escrowed until the finalisation window (3 days from the end of the auction, extended by any pause) ends.
+- After the window, `claimExpiredAuction` returns the winning bid to the bidder and the collateral to the borrower (on `LoanProtocol`, to the borrower's collateral balance, from which `withdrawCollateral` releases it; on `NFTLoanProtocol`, only to a borrower that can receive ERC-721, see KI-6). Outbid bidders are refunded through `claimRefund` as usual.
+- It can be repeated against any auction. Each attempt costs the attacker the loan amount, locked for the window, and gas.
+- Variant: a contract winner that can switch acceptance on may let finalisation succeed at any time up to the end of the window, and the loan's term then runs from finalisation. It therefore holds a choice over whether the loan is made.
+
+**Not affected:** auctions whose winning bidder and borrower are externally owned accounts or contracts that accept ERC-721. As of Arbitrum One block 529,403,110 (2 December 2026), no `LoanProtocol` auction had a contract as its winning bidder or its borrower, no auction had expired unfinalised, and `NFTLoanProtocol` had no auctions or loans.
+
+**Working with it.**
+
+- **Before sending:** a simulation (`eth_call`) of `finalizeAuction` shows the revert; a receiver error (`ERC721InvalidReceiver`, or an error raised by the recipient contract) indicates this issue. `canFinalize(auctionId)` (`LoanProtocol`) checks timing only and returns `true` for such an auction.
+- **After the window:** the funds are reclaimed with `claimExpiredAuction`.
+- **Contract bidders and borrowers, including vaults and pools:** finalisation succeeds only when each contract recipient implements `onERC721Received` and accepts the position NFT; otherwise it reverts for every caller.
+
+**Severity: Low.** No funds can be lost or taken, but origination can be delayed for every auction targeted.
+
+**v2.** v2 mints positions and claim units without receiver hooks, so origination cannot be blocked this way. The v1 contracts are immutable and will not change.
+
+**Credits.** [byfor](https://x.com/byfor88), original reporter, November 2026; Insomniac404, independent reporter.
+
+---
+
+## KI-6 — NFTLoanProtocol returns collateral only to addresses that can receive ERC-721
+
+**Affected:** `NFTLoanProtocol`: `cancelAuction`, `finalizeAuction`, `claimExpiredAuction`, `repayLoan`, `claimCollateral`.
+
+**Cause.** `NFTLoanProtocol` returns the collateral NFT with `safeTransferFrom` to the borrower or to the caller, and has no alternative return address.
+
+**Impact.**
+
+- **A borrower that is a contract unable to receive ERC-721 can never recover its collateral.** Cancelling, finalising without bids, finalising with bids (at the borrower-position mint, KI-5) and the borrower's expired-auction claim all revert. The winning bidder recovers its bid with `claimExpiredAuction` after the finalisation window; outbid bidders are refunded through `claimRefund` as usual. The lock is permanent: no function returns the NFT elsewhere.
+- **A position holder unable to receive ERC-721** cannot claim the collateral (lender position) or repay (borrower position) while it holds the position. A standard ERC-721 `transferFrom` moves the position at any loan status, including after default, and the new holder can then act. The marketplace listing route is closed from one day (`MATURITY_BUFFER`) before maturity; the standard transfer is not.
+- For a position holder, the collateral stays locked permanently only if it holds the lender position and can neither receive ERC-721 nor transfer or approve that position.
+- A borrower-position holder that has not moved the position and repaid by the end of the grace period is in the same place as any borrower who has not repaid: the lender can claim the collateral.
+
+**Not affected:** `LoanProtocol`, which returns ERC-20 collateral without a receiver hook; borrowers and holders that are externally owned accounts or accept ERC-721. As of Arbitrum One block 529,403,110 (2 December 2026), `NFTLoanProtocol` had no auctions or loans.
+
+**Severity: Low.** A permanent loss requires the borrower, or a position holder, itself to be a contract that cannot receive the token it deposits or claims. There is no attacker and no gain to anyone. The position-holder cases are Informational within this issue, since the holder can move the position and act.
+
+**v2.** v2 delivers ERC-721 tokens to a stored party with a plain transfer that runs no receiver hook. Where v2 pushes claim units to a recipient whose receiver hook refuses them, the units are held for the recipient to collect. Withdrawals go to an address the holder names. Assets cannot be stranded this way in v2. The v1 contracts are immutable and will not change.
+
+**Credits.** Insomniac404, November 2026.
+
+---
+
+## Documentation corrections
+
+- **DC-1.** The finalisation window is **3 days**, extended by any pause (`FINALIZATION_WINDOW`, both stacks), not 7 days as `AUCTION_LIFECYCLE.md` stated. Auction duration is **1 to 7 days**, not 1–72 hours as the trust assumptions document stated. Both documents are corrected.
+- **DC-2.** In `contracts/interfaces/INFTLoanProtocol.sol`, the first parameter of `makeMarketplaceOffer` and `counterMarketplaceOffer` is named `loanId`, but the deployed implementation takes a **position token id** (`loanId * 2` borrower, `loanId * 2 + 1` lender), as `ILoanProtocol.sol` and the verified ABI state. A parameter name does not change the selector or the encoding. The interface file stays unchanged so that the repository matches the verified deployed source; the argument is the position token id.
+- Credits: Insomniac404.
 
 ---
 
