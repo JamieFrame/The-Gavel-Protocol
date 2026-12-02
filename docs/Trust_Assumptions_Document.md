@@ -212,7 +212,7 @@ function protocolTransfer(...) external onlyLoanProtocol { ... }
 | Assumption | Status | Impact if Violated |
 |------------|--------|-------------------|
 | NFT implements standard ERC-721 | ✅ Required | `safeTransferFrom` will fail |
-| Borrower and position holders can receive ERC-721 | ⚠️ USER | `NFTLoanProtocol` returns collateral with `safeTransferFrom`: a borrower contract that cannot receive ERC-721 can never recover its collateral, and a position holder that cannot receive it cannot repay or claim until it moves the position — see [KI-6](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721) |
+| Borrower and position holders can receive ERC-721 | ⚠️ DOCUMENTED | `NFTLoanProtocol` returns collateral with `safeTransferFrom`: a borrower contract that cannot receive ERC-721 can never recover its collateral, and a position holder that cannot receive it cannot repay or claim until it moves the position — see [KI-6](known-issues.md#ki-6--nftloanprotocol-returns-collateral-only-to-addresses-that-can-receive-erc-721) |
 | NFT `onERC721Received` callback is safe | ⚠️ PARTIAL | Reentrancy guard protects |
 | NFT is not pausable/frozen | ⚠️ EXTERNAL | Collateral cannot be released |
 | NFT ownership cannot be manipulated | ⚠️ EXTERNAL | Loan collateral at risk |
