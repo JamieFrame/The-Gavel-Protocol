@@ -208,7 +208,7 @@ The owner can pause the protocol; a pause does not change the outcome.
 - It can be repeated against any auction. Each attempt costs the attacker the loan amount, locked for the window, and gas.
 - Variant: a contract winner that can switch acceptance on may let finalisation succeed at any time up to the end of the window, and the loan's term then runs from finalisation. It therefore holds a choice over whether the loan is made.
 
-**Not affected:** auctions whose winning bidder and borrower are externally owned accounts or contracts that accept ERC-721. As of Arbitrum One block 529,403,110 (2 December 2026), no `LoanProtocol` auction had a contract as its winning bidder or its borrower, no auction had expired unfinalised, and `NFTLoanProtocol` had no auctions or loans.
+**Not affected:** auctions whose winning bidder and borrower are externally owned accounts or contracts that accept ERC-721. As of Arbitrum One block 529,430,491 (2 December 2026), no `LoanProtocol` auction had a contract as its winning bidder or its borrower, no auction had expired unfinalised, and `NFTLoanProtocol` had no auctions or loans.
 
 **Working with it.**
 
@@ -237,7 +237,7 @@ The owner can pause the protocol; a pause does not change the outcome.
 - For a position holder, the collateral stays locked permanently only if it holds the lender position and can neither receive ERC-721 nor transfer or approve that position.
 - A borrower-position holder that has not moved the position and repaid by the end of the grace period is in the same place as any borrower who has not repaid: the lender can claim the collateral.
 
-**Not affected:** `LoanProtocol`, which returns ERC-20 collateral without a receiver hook; borrowers and holders that are externally owned accounts or accept ERC-721. As of Arbitrum One block 529,403,110 (2 December 2026), `NFTLoanProtocol` had no auctions or loans.
+**Not affected:** `LoanProtocol`, which returns ERC-20 collateral without a receiver hook; borrowers and holders that are externally owned accounts or accept ERC-721. As of Arbitrum One block 529,430,491 (2 December 2026), `NFTLoanProtocol` had no auctions or loans.
 
 **Severity: Low.** A permanent loss requires the borrower, or a position holder, itself to be a contract that cannot receive the token it deposits or claims. There is no attacker and no gain to anyone. The position-holder cases are Informational within this issue, since the holder can move the position and act.
 
