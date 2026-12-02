@@ -219,7 +219,7 @@ function protocolTransfer(...) external onlyLoanProtocol { ... }
 
 **Trust Assumption:** Whitelisted NFT collections are legitimate and non-malicious. As with ERC-20s, direct callers select collections at their own risk. `NFTLoanProtocol` accepts any ERC-721 as collateral, including the protocol's own position NFTs: a position pledged there is burned when its own loan settles, and the loan it secures can then never settle — see [KI-4](known-issues.md#ki-4--a-position-nft-used-as-collateral-is-burned-when-its-own-loan-settles).
 
-On both stacks, `finalizeAuction` mints the position NFTs with `_safeMint`, which calls the recipient's `onERC721Received`: while the winning bidder or the borrower is a contract that cannot receive ERC-721, finalisation reverts for every caller until the finalisation window ends — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
+On both stacks, `finalizeAuction` mints the position NFTs with `_safeMint`, which calls the recipient's `onERC721Received`: while the winning bidder or the borrower is a contract that cannot receive ERC-721, every call to `finalizeAuction` reverts, whoever makes it: during the finalisation window at the mint, and after the window with `FinalizationWindowExpired`, when the escrowed funds are reclaimed with `claimExpiredAuction` instead — see [KI-5](known-issues.md#ki-5--finalisation-can-be-blocked-by-a-party-that-cannot-receive-erc-721).
 
 ### 3.3 Arbitrum L2 Assumptions
 
